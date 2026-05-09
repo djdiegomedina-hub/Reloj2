@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Reloj">
+<title>Reloj</title>
+<link rel="manifest" href="manifest2.json">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@100;300&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; touch-action:manipulation; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#000; }
+  #app { width:100vw; height:100vh; position:relative; font-family:'Roboto',sans-serif; overflow:hidden; }
+  #bg { position:absolute; inset:0; z-index:0; background:#1a0a00 center top/cover no-repeat; }
+  #overlay {
+    position:absolute; inset:0; z-index:1;
+    background:linear-gradient(to bottom,rgba(0,0,0,0.4) 0%,rgba(0,0,0,0.05) 35%,rgba(0,0,0,0.05) 65%,rgba(0,0,0,0.45) 100%);
+  }
+  #status-bar {
+    position:absolute; top:0; left:0; right:0; height:28px; z-index:10;
+    display:flex; align-items:center; justify-content:space-between; padding:0 14px;
+  }
+  #operator { color:white; font-size:13px; font-weight:300; text-shadow:0 1px 4px rgba(0,0,0,0.9); }
+  #status-icons { display:flex; align-items:center; gap:4px; color:white; font-size:12px; text-shadow:0 1px 4px rgba(0,0,0,0.9); }
+  #date-display {
+    position:absolute; top:36px; left:16px; z-index:10;
+    color:white; font-size:15px; font-weight:300;
+    text-shadow:0 1px 6px rgba(0,0,0,0.95); letter-spacing:0.3px;
+  }
+  #clock-container {
+    position:absolute; top:50%; left:50%;
+    transform:translate(-50%,-58%); z-index:10;
+    text-align:center; line-height:0.88;
+  }
+  #hours-display, #minutes-display {
+    color:#FFBCAA;
+    font-size:clamp(120px,36vw,155px);
+    font-weight:100; letter-spacing:-3px; display:block;
+    text-shadow:0 2px 20px rgba(0,0,0,0.3);
+  }
+  #lock-icon {
+    position:absolute; bottom:52px; left:50%;
+    transform:translateX(-50%); z-index:10;
+    color:rgba(255,255,255,0.7); font-size:22px;
+    text-shadow:0 1px 5px rgba(0,0,0,0.9);
+  }
+  #anim-indicator {
+    position:absolute; bottom:88px; left:50%;
+    transform:translateX(-50%); z-index:15;
+    display:flex; gap:5px; align-items:center;
+    opacity:0; transition:opacity 0.3s; pointer-events:none;
+  }
+  #anim-indicator.active { opacity:1; }
+  .dot {
+    width:6px; height:6px; border-radius:50%;
+    background:rgba(255,188,170,0.85);
+    animation:dp 0.7s infinite alternate;
+  }
+  .dot:nth-child(2){animation-delay:0.23s}
+  .dot:nth-child(3){animation-delay:0.46s}
+  @keyframes dp { to{opacity:0.15;transform:scale(0.7)} }
+  #photo-btn { position:absolute; bottom:0; right:0; width:55px; height:55px; z-index:30; opacity:0; cursor:pointer; }
+  #photo-input { display:none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bg"></div>
+  <div id="overlay"></div>
+  <div id="status-bar">
+    <span id="operator">TIGO</span>
+    <div id="status-icons"><span>▲▲▲</span><span style="margin-left:3px">4G</span><span style="margin-left:3px">▮▮</span></div>
+  </div>
+  <div id="date-display">Vie, 8 de may</div>
+  <div id="clock-container">
+    <span id="hours-display">23</span>
+    <span id="minutes-display">10</span>
+  </div>
+  <div id="lock-icon">🔒</div>
+  <div id="anim-indicator">
+    <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+  </div>
+  <div id="photo-btn"></div>
+  <input type="file" id="photo-input" accept="image/*">
+</div>
+<script>
+(function(){
+  let offset=0, animating=false, animTimer=null, lastTap=0;
+  const DTAP=350;
+  const hoursEl=document.getElementById('hours-display');
+  const minsEl=document.getElementById('minutes-display');
+  const dateEl=document.getElementById('date-display');
+  const animInd=document.getElementById('anim-indicator');
+  const app=document.getElementById('app');
+  const bg=document.getElementById('bg');
+  const photoBtn=document.getElementById('photo-btn');
+  const photoInput=document.getElementById('photo-input');
+  const dias=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const meses=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+
+  function pad(n){return String(n).padStart(2,'0');}
+
+  function getTime(){
+    const n=new Date();
+    n.setMinutes(n.getMinutes()+offset);
+    return n;
+  }
+
+  function updateDisplay(){
+    const t=getTime();
+    hoursEl.textContent=pad(t.getHours());
+    minsEl.textContent=pad(t.getMinutes());
+    dateEl.textContent=dias[t.getDay()]+', '+t.getDate()+' de '+meses[t.getMonth()];
+  }
+
+  function stopAnim(){
+    if(animTimer){clearInterval(animTimer);animTimer=null;}
+    animating=false; animInd.classList.remove('active');
+  }
+
+  function startAnim(){
+    if(animating){stopAnim();return;}
+    if(offset===0)return;
+    animating=true; animInd.classList.add('active');
+    const step=offset>0?-1:1;
+    animTimer=setInterval(()=>{
+      offset+=step; updateDisplay();
+      if(offset===0)stopAnim();
+    },800);
+  }
+
+  try{
+    const saved=localStorage.getItem('bgPhoto');
+    if(saved) bg.style.backgroundImage=`url(${saved})`;
+  }catch(e){}
+
+  photoBtn.addEventListener('click',()=>photoInput.click());
+  photoInput.addEventListener('change',function(){
+    const file=this.files[0]; if(!file)return;
+    const reader=new FileReader();
+    reader.onload=(e)=>{
+      const d=e.target.result;
+      bg.style.backgroundImage=`url(${d})`;
+      try{localStorage.setItem('bgPhoto',d);}catch(e){}
+    };
+    reader.readAsDataURL(file);
+  });
+
+  app.addEventListener('click',function(e){
+    if(e.target===photoBtn)return;
+    const rect=app.getBoundingClientRect();
+    const x=e.clientX-rect.left, y=e.clientY-rect.top;
+    const w=rect.width, h=rect.height;
+    const now=Date.now();
+    const isDouble=(now-lastTap)<DTAP;
+    lastTap=isDouble?0:now;
+    const inCenter=x>w*0.25&&x<w*0.75&&y>h*0.25&&y<h*0.75;
+    if(isDouble&&inCenter){startAnim();return;}
+    if(animating)return;
+    if(x>w*0.5&&y<h*0.5){offset++;updateDisplay();}
+    else if(x<w*0.5&&y>h*0.5){offset--;updateDisplay();}
+  });
+
+  function tick(){
+    updateDisplay();
+    const n=new Date();
+    setTimeout(tick,1000-n.getMilliseconds());
+  }
+  tick();
+
+  async function keepAwake(){
+    if('wakeLock' in navigator){
+      try{await navigator.wakeLock.request('screen');}catch(e){}
+    }
+  }
+  keepAwake();
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')keepAwake();
+  });
+})();
+</script>
+</body>
+</html>
